@@ -6,6 +6,7 @@ a file from one format can be edited and imported from another.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -217,7 +218,8 @@ try {
             'n' { $v = [double]$v }
             default { $v = [string]$v }
           }
-          $rs.Fields.Item($i).Value = $v
+          # Not ".Value = $v": PowerShell remembers the first value's type and then rejects others
+          [void][System.__ComObject].InvokeMember('Value', [Reflection.BindingFlags]::SetProperty, $null, $rs.Fields.Item($i), @($v))
         }
         $rs.Update()
       }
@@ -268,7 +270,15 @@ def _access(mode, path, payload=None):
     # Every Windows ships a 32-bit engine for .mdb, so Office is not required.
     shells = [root / d / r"WindowsPowerShell\v1.0\powershell.exe" for d in ("SysWOW64", "System32")]
     detail = []
-    with tempfile.TemporaryDirectory() as tmp:
+    # The engine only knows the PC's own code page, so a Korean name fails on English Windows.
+    # Work on a plainly named copy in a plainly named folder instead.
+    base = tempfile.gettempdir()
+    if not base.isascii():
+        base = os.environ.get("PUBLIC", r"C:\Users\Public")
+    with tempfile.TemporaryDirectory(dir=base) as tmp:
+        work = Path(tmp) / f"data{Path(path).suffix.lower()}"
+        if mode == "read":
+            shutil.copyfile(path, work)
         script, data = Path(tmp) / "access.ps1", Path(tmp) / "data.json"
         script.write_text(_PS, "utf-8-sig")
         if payload is not None:
@@ -277,12 +287,15 @@ def _access(mode, path, payload=None):
             if not shell.exists():
                 continue
             if mode == "write":
-                Path(path).unlink(missing_ok=True)
+                work.unlink(missing_ok=True)
             r = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                                str(script), "-Mode", mode, "-File", str(path), "-Json", str(data)],
+                                str(script), "-Mode", mode, "-File", str(work), "-Json", str(data)],
                                capture_output=True, timeout=300, creationflags=0x08000000)
             if r.returncode == 0:
-                return json.loads(data.read_text("utf-8")) if mode == "read" else None
+                if mode == "read":
+                    return json.loads(data.read_text("utf-8"))
+                shutil.copyfile(work, path)
+                return None
             text = r.stderr.decode(errors="replace").strip()
             detail.append(f"{shell.parts[-4]}: {text[:500]}")
     raise Invalid(T("이 PC에서 Access 파일을 처리하지 못했습니다. .mdb 형식이나 Excel을 사용해 보세요.\n\n",
