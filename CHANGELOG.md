@@ -8,3 +8,4 @@
 - Ten reports with a chart and a table; Excel, PDF and print.
 - Import and export: Excel, XML and Microsoft Access.
 - Windows installer with a page for the local and the shared folder. Korean and English.
+- Works in a small window: buttons wrap and pages scroll instead of being cut off.

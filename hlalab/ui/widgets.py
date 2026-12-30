@@ -2,11 +2,11 @@
 import sqlite3
 from functools import wraps
 
-from PySide6.QtCore import QAbstractTableModel, QDate, QRectF, QSortFilterProxyModel, Qt, Signal
+from PySide6.QtCore import QAbstractTableModel, QDate, QPoint, QRect, QRectF, QSize, QSortFilterProxyModel, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QCompleter, QDateEdit, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QMessageBox, QPushButton, QStyledItemDelegate, QTableView, QVBoxLayout, QWidget)
+                               QLayout, QLineEdit, QMessageBox, QPushButton, QStyledItemDelegate, QTableView, QVBoxLayout, QWidget)
 
 from ..db import Invalid, ReadOnly, fmt_qty
 from ..i18n import T, status_label
@@ -233,15 +233,73 @@ class Table(QTableView):
                 [[r.get(k) if kind == "num" else self.src.text(r, n) for n, (k, _, kind) in enumerate(self.cols)] for r in rows])
 
 
+class Flow(QLayout):
+    """Left to right, wrapping to a new line when the window is narrow."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.items = []
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self.items.append(item)
+
+    def count(self):
+        return len(self.items)
+
+    def itemAt(self, n):
+        return self.items[n] if 0 <= n < len(self.items) else None
+
+    def takeAt(self, n):
+        return self.items.pop(n) if 0 <= n < len(self.items) else None
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._place(QRect(0, 0, width, 0), False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        w = max((i.sizeHint().width() for i in self.items), default=0)
+        return QSize(w, max((i.sizeHint().height() for i in self.items), default=0))
+
+    def setGeometry(self, r):
+        super().setGeometry(r)
+        self._place(r, True)
+
+    def _place(self, r, move):
+        x, y, line, gap = r.x(), r.y(), 0, 6
+        for i in self.items:
+            s = i.sizeHint()
+            if x + s.width() > r.right() + 1 and x > r.x():
+                x, y, line = r.x(), y + line + gap, 0
+            if move:
+                i.setGeometry(QRect(QPoint(x, y), s))
+            x, line = x + s.width() + gap, max(line, s.height())
+        return y + line - r.y()
+
+
+def flow(*widgets):
+    lay = Flow()
+    for w in widgets:
+        lay.addWidget(w)
+    return lay
+
+
 class PartTabs(QWidget):
     """All parts / one part switch, shared by every list."""
     changed = Signal()
 
     def __init__(self):
         super().__init__()
-        self.lay = QHBoxLayout(self)
-        self.lay.setContentsMargins(0, 0, 0, 0)
-        self.lay.setSpacing(6)
+        self.lay = Flow(self)
+        policy = self.sizePolicy()
+        policy.setHeightForWidth(True)
+        policy.setVerticalPolicy(policy.Policy.Fixed)
+        self.setSizePolicy(policy)
         self.group = QButtonGroup(self)
         self.group.idClicked.connect(lambda _: self.changed.emit())
         self.names = None
@@ -264,7 +322,6 @@ class PartTabs(QWidget):
             b.setChecked(pid == current)
             self.group.addButton(b, pid)
             self.lay.addWidget(b)
-        self.lay.addStretch(1)
         if self.group.checkedId() < 0:
             self.group.button(0).setChecked(True)
 
@@ -282,7 +339,7 @@ def search_box(hint):
     w = QLineEdit()
     w.setPlaceholderText(hint)
     w.setClearButtonEnabled(True)
-    w.setMinimumWidth(240)
+    w.setMinimumWidth(320)
     return w
 
 

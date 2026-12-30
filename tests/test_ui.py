@@ -6,7 +6,8 @@ import pytest
 import zxingcpp
 from PIL import Image
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QRect
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QDateEdit, QLineEdit, QMessageBox, QPushButton, QSpinBox
 
 from hlalab.barcodes import code128_modules, parse_scan
 from hlalab.config import Config
@@ -76,7 +77,7 @@ def test_scan_routes_to_the_right_place(win, monkeypatch):
     assert opened == [lot["id"]] * 2
     win.scan.setText(lot["item_barcode"])
     win.on_scan()
-    assert win.stack.currentWidget() is win.pages["stock"] and win.pages["stock"].table.current()["id"] == lot["item_id"]
+    assert win.stack.currentWidget().widget() is win.pages["stock"] and win.pages["stock"].table.current()["id"] == lot["item_id"]
 
 
 def test_order_receive_use_through_the_forms(win):
@@ -119,6 +120,29 @@ def test_filters(win):
         assert p.table.proxy.rowCount() == 0
     for n, c in enumerate(win.pages["home"].cards.values()):
         c.slot()
+
+
+def test_nothing_is_cut_off_in_a_small_window(win, app):
+    for n in range(5):
+        win.store.save("parts", {"name": f"Another long part name {n}"})
+    win.resize(win.minimumSize())
+    win.show()
+    for key, page in win.pages.items():
+        win.go(key)
+        for _ in range(4):
+            app.processEvents()
+        assert win.width() <= 1000, f"{key} forces a {win.width()} px wide window"
+        assert page.width() <= page.area.viewport().width(), f"{key} is wider than the window"
+        for kind in (QPushButton, QDateEdit, QComboBox, QCheckBox, QLineEdit):
+            for w in page.findChildren(kind):
+                if not w.isVisible() or isinstance(w.parent(), (QDateEdit, QComboBox, QSpinBox)):
+                    continue
+                name = f"{key}: {kind.__name__} '{w.text() if hasattr(w, 'text') else w.currentText()}'"
+                if kind is not QLineEdit:
+                    assert w.width() >= w.minimumSizeHint().width() and w.height() >= w.minimumSizeHint().height(), f"{name} is cut off"
+                if kind in (QPushButton, QDateEdit):
+                    assert w.width() >= w.sizeHint().width(), f"{name} is cut off"
+                assert page.rect().contains(QRect(w.mapTo(page, w.rect().topLeft()), w.size())), f"{name} is outside"
 
 
 def test_new_part_appears_everywhere(win):

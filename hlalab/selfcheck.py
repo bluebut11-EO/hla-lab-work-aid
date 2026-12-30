@@ -48,6 +48,7 @@ def _run(out, lang, work, steps):
     cfg.update(local_dir=str(work), shared_dir=str(work / "Shared"), lang=lang)
     win = Window(cfg, demo_mode=True)
     assert win.start(), "demo did not open"
+    win.resize(1360, 860)
     win.show()
     steps.append(f"version {__version__}, demo opened for editing")
 

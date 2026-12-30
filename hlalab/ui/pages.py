@@ -15,7 +15,7 @@ from .charts import ChartView, draw_chart
 from .dialogs import ItemForm, LotCard, LotForm, OrderForm, QCForm, ReceiveForm, RecordForm, StockForm, choices, form_title
 from .labels import LabelDialog
 from .theme import INK, LINE, MUTED
-from .widgets import PartTabs, Table, ask, button, explain, guarded, hbox, label, matches, search_box
+from .widgets import PartTabs, Table, ask, button, explain, flow, guarded, hbox, label, matches, search_box
 
 
 class Page(QWidget):
@@ -143,6 +143,8 @@ class Home(Page):
                           ("use_by", T("사용 기한", "Use by"), "expiry"), ("days_left", T("남은 일수", "Days left"), "num"),
                           ("qty_current", T("수량", "Qty"), "num"), ("barcode", T("바코드", "Barcode"), "text")])
         self.exp.opened.connect(lambda r: win.open_lot(r["id"]))
+        for t in (self.low, self.exp):
+            t.setMinimumHeight(170)
         self.chart = ChartView()
         self.chart_title = label("", "h2")
         row = QGridLayout()
@@ -210,10 +212,10 @@ class Orders(Page):
         self.table.opened.connect(lambda _: self.modify())
         self.b_recv = button(T("수령 처리", "Receive"), self.receive)
         self.b_cancel = button(T("주문 취소", "Cancel order"), self.cancel)
-        self.lay.addLayout(hbox(self.parts, self.status, self.find))
+        self.lay.addLayout(hbox(self.find, self.status, None, button(T("표 내보내기", "Export table"), lambda: self.export_table(self.table, "Orders"))))
+        self.lay.addWidget(self.parts)
         self.lay.addLayout(hbox(button(T("새 주문", "New order"), win.new_order, True), self.b_recv,
-                                button(T("수정", "Edit"), self.modify), self.b_cancel, None,
-                                button(T("표 내보내기", "Export table"), lambda: self.export_table(self.table, "Orders"))))
+                                button(T("수정", "Edit"), self.modify), self.b_cancel, None))
         self.lay.addWidget(self.table, 1)
         self.count = label("", "muted")
         self.lay.addWidget(self.count)
@@ -295,9 +297,9 @@ class Received(Page):
                     button(T("수령 취소", "Undo receipt"), self.undo)]
         self.b_print = button(T("바코드 인쇄", "Print barcodes"), self.print, tip=T("여러 줄을 선택할 수 있습니다 (Ctrl/Shift)",
                                                                               "Select several rows with Ctrl or Shift"))
-        self.lay.addLayout(hbox(self.parts, self.status, self.find))
-        self.lay.addLayout(hbox(button(T("주문 없이 수령", "Receive without an order"), win.receive_loose), *self.one, self.b_print, None,
-                                button(T("표 내보내기", "Export table"), lambda: self.export_table(self.table, "Received"))))
+        self.lay.addLayout(hbox(self.find, self.status, None, button(T("표 내보내기", "Export table"), lambda: self.export_table(self.table, "Received"))))
+        self.lay.addWidget(self.parts)
+        self.lay.addLayout(flow(button(T("주문 없이 수령", "Receive without an order"), win.receive_loose), *self.one, self.b_print))
         self.lay.addWidget(self.table, 1)
         self.count = label("", "muted")
         self.lay.addWidget(self.count)
@@ -372,8 +374,9 @@ class Stock(Page):
                      (("use", T("사용", "Use")), ("adjust", T("수량 조정", "Adjust")), ("dispose", T("폐기", "Dispose")))]
         self.b_order = button(T("이 아이템 주문", "Order this item"), lambda: win.new_order(self.table.current()["id"]))
         self.lot_title = label("", "h2")
-        self.lay.addLayout(hbox(self.parts, self.level, self.find))
-        self.lay.addLayout(hbox(self.b_order, None, button(T("표 내보내기", "Export table"), lambda: self.export_table(self.table, "Inventory"))))
+        self.lay.addLayout(hbox(self.find, self.level, None, button(T("표 내보내기", "Export table"), lambda: self.export_table(self.table, "Inventory"))))
+        self.lay.addWidget(self.parts)
+        self.lay.addLayout(hbox(self.b_order, None))
         low = QWidget()
         ll = QVBoxLayout(low)
         ll.setContentsMargins(0, 0, 0, 0)
@@ -438,8 +441,9 @@ class MasterTab(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 12, 0, 0)
         lay.setSpacing(12)
+        lay.addLayout(hbox(self.find, self.hidden_too, None))
         lay.addLayout(hbox(button(form_title(table, True), self.new, True), button(T("수정", "Edit"), self.modify),
-                           button(T("삭제", "Delete"), self.remove), *extra, None, self.hidden_too, self.find))
+                           button(T("삭제", "Delete"), self.remove), *extra, None))
         lay.addWidget(self.table, 1)
         self.find.textChanged.connect(self.refresh)
         self.hidden_too.toggled.connect(self.refresh)
@@ -556,9 +560,9 @@ class Reports(Page):
         self.table = None
         right = QVBoxLayout()
         right.setSpacing(10)
-        right.addLayout(hbox(label(T("기간", "Period")), self.start, label("~"), self.end, label(T("파트", "Part")), self.part, None,
-                             button("Excel", self.excel), button("PDF", self.pdf), button(T("인쇄", "Print"), self.print)))
-        right.addWidget(self.head)
+        right.addLayout(hbox(label(T("기간", "Period")), self.start, label("~"), self.end, label(T("파트", "Part")), self.part, None))
+        right.addLayout(hbox(self.head, None, button("Excel", self.excel), button("PDF", self.pdf),
+                             button(T("인쇄", "Print"), self.print)))
         right.addWidget(self.sub)
         right.addWidget(self.chart, 3)
         right.addLayout(self.holder, 2)

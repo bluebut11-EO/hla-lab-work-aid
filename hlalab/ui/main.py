@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QLocale, QObject, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QLineEdit, QMainWindow,
-                               QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, demo, exchange, i18n
 from ..barcodes import parse_scan
@@ -57,8 +57,9 @@ class Window(QMainWindow):
         self.store = Store(folder / DB_NAME)
         self.store.actor = cfg.get("user_name") or getpass.getuser()
         self.setWindowTitle(APP_NAME + (T(" - 데모", " - Demo") if demo_mode else ""))
-        self.resize(1360, 860)
-        self.setMinimumSize(1120, 680)
+        room = self.screen().availableGeometry()
+        self.resize(min(1360, room.width() - 20), min(860, room.height() - 50))
+        self.setMinimumSize(960, 600)
 
     # --- opening -----------------------------------------------------------
     def start(self):
@@ -126,7 +127,10 @@ class Window(QMainWindow):
         self.stack, self.pages, self.nav = QStackedWidget(), {}, QButtonGroup(self)
         for n, (key, cls) in enumerate(PAGES):
             page = self.pages[key] = cls(self)
-            self.stack.addWidget(page)
+            area = QScrollArea(widgetResizable=True)  # a small window scrolls instead of squeezing
+            area.setWidget(page)
+            page.area = area
+            self.stack.addWidget(area)
             b = QPushButton(T(*cls.title))
             b.setCheckable(True)
             b.setToolTip(f"Alt+{n + 1}")
@@ -138,7 +142,8 @@ class Window(QMainWindow):
 
         self.title = label("", "title")
         self.scan = QLineEdit(placeholderText=T("바코드 스캔 또는 입력 (F2)", "Scan or type a barcode (F2)"))
-        self.scan.setFixedWidth(290)
+        self.scan.setMinimumWidth(180)
+        self.scan.setMaximumWidth(290)
         self.scan.returnPressed.connect(self.on_scan)
         QShortcut(QKeySequence("F2"), self, lambda: (self.scan.setFocus(), self.scan.selectAll()))
         self.mode = label("")
@@ -148,8 +153,10 @@ class Window(QMainWindow):
         self.user.setToolTip(T("지금 이 PC를 사용하는 사람", "Who is using this PC"))
         self.user.activated.connect(self.set_user)
         top = QFrame(objectName="top")
-        tl = hbox(self.title, None, self.scan, self.mode, self.toggle, self.user, spacing=12)
+        tl = hbox(self.title, self.scan, self.mode, self.toggle, self.user, spacing=12)
         tl.setContentsMargins(22, 10, 18, 10)
+        tl.insertStretch(1, 1)
+        tl.setStretchFactor(self.scan, 2)
         top.setLayout(tl)
 
         self.banner = QFrame(objectName="banner")
@@ -186,7 +193,7 @@ class Window(QMainWindow):
         page = self.pages[key]
         n = [k for k, _ in PAGES].index(key)
         self.nav.button(n).setChecked(True)
-        self.stack.setCurrentWidget(page)
+        self.stack.setCurrentWidget(page.area)
         self.title.setText(T(*page.title))
         self.scan.setFocus()  # a scanner works on every screen without clicking first
         if flt:
@@ -195,7 +202,7 @@ class Window(QMainWindow):
 
     @guarded
     def refresh(self):
-        self.stack.currentWidget().refresh()
+        self.stack.currentWidget().widget().refresh()
 
     def changed(self):
         self.load_users()

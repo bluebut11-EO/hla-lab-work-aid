@@ -328,7 +328,7 @@ class LotCard(QDialog):
     def __init__(self, win, lot_id):
         super().__init__(win)
         self.win, self.lot_id = win, lot_id
-        self.setMinimumSize(760, 680)
+        self.setMinimumSize(760, 600)
         self.head = label("", "title", True)
         self.sub = label("", "muted", True)
         self.body = label("", "", True)
