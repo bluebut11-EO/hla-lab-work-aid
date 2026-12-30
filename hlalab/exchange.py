@@ -192,7 +192,7 @@ function Connect($file) {
       $c = New-Object -ComObject ADODB.Connection
       $c.Open($cs)
       return $c
-    } catch { $last = $_ }
+    } catch { $last = $_; [Console]::Error.WriteLine("${p}: " + $_.Exception.Message) }
   }
   throw $last
 }
@@ -267,7 +267,7 @@ def _access(mode, path, payload=None):
     root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     # Every Windows ships a 32-bit engine for .mdb, so Office is not required.
     shells = [root / d / r"WindowsPowerShell\v1.0\powershell.exe" for d in ("SysWOW64", "System32")]
-    detail = ""
+    detail = []
     with tempfile.TemporaryDirectory() as tmp:
         script, data = Path(tmp) / "access.ps1", Path(tmp) / "data.json"
         script.write_text(_PS, "utf-8-sig")
@@ -283,9 +283,10 @@ def _access(mode, path, payload=None):
                                capture_output=True, timeout=300, creationflags=0x08000000)
             if r.returncode == 0:
                 return json.loads(data.read_text("utf-8")) if mode == "read" else None
-            detail = r.stderr.decode(errors="replace").strip()[:400]
+            text = r.stderr.decode(errors="replace").strip()
+            detail.append(f"{shell.parts[-4]}: {text[:500]}")
     raise Invalid(T("이 PC에서 Access 파일을 처리하지 못했습니다. .mdb 형식이나 Excel을 사용해 보세요.\n\n",
-                    "This PC could not handle the Access file. Try .mdb or Excel instead.\n\n") + detail)
+                    "This PC could not handle the Access file. Try .mdb or Excel instead.\n\n") + "\n\n".join(detail))
 
 
 def write_access(data, path):
