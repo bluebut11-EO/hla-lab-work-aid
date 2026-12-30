@@ -26,35 +26,42 @@ from .i18n import T
 TABLES = {
     "Parts": ([("Part", "t"), ("Active", "b")], "SELECT name, active FROM parts ORDER BY id"),
     "Vendors": ([("Vendor", "t"), ("Contact", "t"), ("Phone", "t"), ("Email", "t"), ("Website", "t"),
-                 ("Account No", "t"), ("Notes", "t"), ("Active", "b")],
-                "SELECT name, contact, phone, email, website, account_no, notes, active FROM vendors ORDER BY name"),
+                 ("QC Document Address", "t"), ("Account No", "t"), ("Notes", "t"), ("Active", "b")],
+                "SELECT name, contact, phone, email, website, doc_url, account_no, notes, active FROM vendors ORDER BY name"),
     "Users": ([("Name", "t"), ("Initials", "t"), ("Title", "t"), ("Email", "t"), ("Phone", "t"), ("Part", "t"),
                ("Active", "b")],
               "SELECT u.name, initials, title, email, phone, p.name, u.active FROM users u "
               "LEFT JOIN parts p ON p.id=u.part_id ORDER BY u.name"),
-    "Items": ([("Item Barcode", "t"), ("Item Name", "t"), ("Vendor", "t"), ("Catalog No", "t"), ("Part", "t"),
+    "Items": ([("Item Barcode", "t"), ("Item No", "t"), ("Item Name", "t"), ("Vendor", "t"), ("Catalog No", "t"), ("Part", "t"),
                ("Storage", "t"), ("Unit", "t"), ("QC Required", "b"), ("Min Stock", "n"),
                ("Days After Opening", "n"), ("Current Qty", "n"),
                ("On Order", "n"), ("Next Expiration", "d"), ("Notes", "t"), ("Active", "b")],
-              "SELECT barcode, name, vendor_name, catalog_no, part_name, storage_name, unit, qc_required, min_stock, "
+              "SELECT barcode, item_no, name, vendor_name, catalog_no, part_name, storage_name, unit, qc_required, min_stock, "
               "open_days, stock, on_order, next_expiry, notes, active FROM v_items ORDER BY part_id, name"),
-    "Orders": ([("Order No", "t"), ("Item Name", "t"), ("Vendor", "t"), ("Catalog No", "t"), ("Part", "t"),
+    "Orders": ([("Order No", "t"), ("Item No", "t"), ("Item Name", "t"), ("Vendor", "t"), ("Catalog No", "t"), ("Part", "t"),
                 ("Ordered Qty", "n"), ("Received Qty", "n"), ("Ordered Date", "d"), ("Received Date", "d"),
                 ("Ordered By", "t"), ("Status", "t"), ("Notes", "t")],
-               "SELECT order_no, item_name, vendor_name, catalog_no, part_name, qty, qty_received, order_date, "
+               "SELECT order_no, item_no, item_name, vendor_name, catalog_no, part_name, qty, qty_received, order_date, "
                "last_received, ordered_by_name, status, notes FROM v_orders ORDER BY id"),
-    "Received": ([("Barcode", "t"), ("Order No", "t"), ("Item Name", "t"), ("Vendor", "t"), ("Catalog No", "t"),
+    "Received": ([("Barcode", "t"), ("Order No", "t"), ("Item No", "t"), ("Item Name", "t"), ("Vendor", "t"), ("Catalog No", "t"),
                   ("Part", "t"), ("Lot No", "t"), ("Received Date", "d"), ("Expiration Date", "d"),
                   ("Opened Date", "d"),
                   ("Received Qty", "n"), ("Current Qty", "n"), ("Storage", "t"), ("QC Required", "b"),
                   ("QC Status", "t"), ("QC Date", "d"), ("QC By", "t"), ("Received By", "t"), ("Notes", "t")],
-                 "SELECT barcode, order_no, item_name, vendor_name, catalog_no, part_name, lot_no, received_date, expiry, opened_date, "
+                 "SELECT barcode, order_no, item_no, item_name, vendor_name, catalog_no, part_name, lot_no, received_date, expiry, opened_date, "
                  "qty_received, qty_current, storage_name, qc_required, qc_status, qc_date, qc_by_name, received_by_name, "
                  "notes FROM v_lots ORDER BY id"),
     "Transactions": ([("Date Time", "t"), ("Barcode", "t"), ("Item Name", "t"), ("Type", "t"), ("Qty Change", "n"),
                       ("Assay Run", "t"), ("User", "t"), ("Note", "t")],
                      "SELECT m.ts, l.barcode, l.item_name, m.kind, m.delta, m.run_ref, u.name, m.note FROM moves m "
                      "JOIN v_lots l ON l.id=m.lot_id LEFT JOIN users u ON u.id=m.user_id ORDER BY m.id"),
+    "QCRecords": ([("Record No", "n"), ("Barcode", "t"), ("Item Name", "t"), ("Lot No", "t"), ("Form", "t"), ("Form Version", "n"),
+                   ("Result", "t"), ("Performed By", "t"), ("Performed Date", "d"), ("Reviewed By", "t"), ("Reviewed Date", "d"), ("Notes", "t")],
+                  "SELECT id, barcode, item_name, lot_no, form_name, form_version, result, performed_name, performed_date, reviewed_name, "
+                  "reviewed_date, notes FROM v_qc_records ORDER BY id"),
+    "Documents": ([("Item Name", "t"), ("Lot No", "t"), ("Kind", "t"), ("File Name", "t"), ("Location", "t"), ("Source", "t"), ("Added", "t")],
+                  "SELECT i.name, d.lot_no, d.kind, d.name, d.file, d.source, d.added_at FROM docs d JOIN items i ON i.id=d.item_id "
+                  "WHERE NOT d.removed ORDER BY d.id"),
 }
 FILE_FILTER = {"xlsx": "Excel (*.xlsx)", "xml": "XML (*.xml)", "mdb": "Microsoft Access (*.mdb)"}
 
@@ -328,11 +335,13 @@ def _norm(s):
 
 # Column names people already use in their own spreadsheets
 _ALIASES = {
+    "itemno": ("itemnumber", "itemid", "ordereditemno", "ordereditemnumber", "billingno", "billingnumber", "billingitemno",
+               "billingitemnumber", "아이템번호", "품목번호", "물품번호", "빌링번호", "청구번호"),
     "itemname": ("item", "name", "itemdescription", "description", "아이템", "품명", "품목", "물품명", "이름"),
     "vendor": ("vender", "vendorname", "supplier", "벤더", "업체", "공급업체"),
     "catalogno": ("catalog", "catalognumber", "cat", "catno", "카탈로그번호", "카탈로그"),
     "orderno": ("ordernumber", "orderednumber", "po", "pono", "주문번호"),
-    "orderedqty": ("qtyordered", "qty", "quantity", "ordereditem", "주문수량", "수량"),
+    "orderedqty": ("qtyordered", "qty", "quantity", "주문수량", "수량"),
     "receivedqty": ("qtyreceived", "수령수량"), "currentqty": ("currentstock", "instock", "현재수량", "재고"),
     "ordereddate": ("orderdate", "주문일"), "receiveddate": ("receivedate", "수령일"),
     "expirationdate": ("expireddate", "expirydate", "expiry", "expdate", "exp", "유효기간", "만료일"),
@@ -346,9 +355,18 @@ _SHEETS = {"parts": "Parts", "vendors": "Vendors", "users": "Users", "items": "I
            "아이템": "Items", "벤더": "Vendors", "사용자": "Users", "주문": "Orders", "수령": "Received", "파트": "Parts"}
 
 
+_KNOWN = {*_ALIASES, *(a for names in _ALIASES.values() for a in names)}
+
+
+def _column(header):
+    """"Item #" is the item number, not the item: read # as "no" where that is a known column."""
+    numbered = _norm(re.sub(r"(?:no\.?\s*)?#", "no", str(header).lower()))
+    return numbered if numbered in _KNOWN else _norm(header)
+
+
 class _Row:
     def __init__(self, raw):
-        self.raw = {_norm(k): v for k, v in raw.items() if v not in (None, "")}
+        self.raw = {_column(k): v for k, v in raw.items() if v not in (None, "")}
 
     def get(self, col, default=None):
         for key in (col, *_ALIASES.get(col, ())):
@@ -426,11 +444,21 @@ def import_data(store, tables, apply=False):
         return "updated"
 
     def find_item(r, create):
-        vendor, cat, name = r.text("vendor"), r.text("catalogno"), r.text("itemname")
-        rows = store.rows("SELECT i.id, i.name FROM items i JOIN vendors v ON v.id=i.vendor_id "
+        vendor, cat, name, no = r.text("vendor"), r.text("catalogno"), r.text("itemname"), r.text("itemno")
+        if no and not cat:
+            rid = store.value("SELECT id FROM items WHERE item_no=?", (no,))
+            if rid:
+                return rid
+        rows = store.rows("SELECT i.id, i.name, i.item_no FROM items i JOIN vendors v ON v.id=i.vendor_id "
                           "WHERE i.catalog_no=? AND (?='' OR v.name=?)", (cat, vendor, vendor)) if cat else \
-            store.rows("SELECT id, name FROM items WHERE name=? COLLATE NOCASE", (name,))
+            store.rows("SELECT id, name, item_no FROM items WHERE name=? COLLATE NOCASE", (name,))
         if len(rows) == 1:
+            have = rows[0]["item_no"]
+            if create and no and (have or "").lower() != no.lower():  # an order or delivery naming a different number
+                if have or not cat:
+                    raise Invalid(T(f"Item # {no}이(가) 등록된 아이템과 다릅니다: {rows[0]['name']} (Item # {have or '없음'})",
+                                    f"Item # {no} does not match the registered item: {rows[0]['name']} (Item # {have or 'none'})"))
+                store.save("items", {"item_no": no}, rows[0]["id"])
             return rows[0]["id"]
         if rows:
             raise Invalid(T("같은 이름이나 번호의 아이템이 여러 개입니다. 벤더와 카탈로그 번호를 적어 주세요.",
@@ -442,7 +470,7 @@ def import_data(store, tables, apply=False):
         return store.save("items", item_fields(r))
 
     def item_fields(r, update=False):
-        d = {"name": r.text("itemname"), "vendor_id": lookup("vendors", r.text("vendor")),
+        d = {"name": r.text("itemname"), "item_no": r.text("itemno") or None, "vendor_id": lookup("vendors", r.text("vendor")),
              "catalog_no": r.text("catalogno"), "notes": r.text("notes") or None, "unit": r.text("unit") or None}
         d["part_id"] = lookup("parts", r.text("part") or (None if update else "Universal items"))
         d["storage_id"] = lookup("storage", _storage_name(r.text("storage")) or (None if update else "Room Temp"))
@@ -459,9 +487,10 @@ def import_data(store, tables, apply=False):
     def do_simple(table, r):
         name = r.text({"parts": "part", "vendors": "vendor", "users": "name"}[table]) or r.text("name")
         d = {"name": name}
-        fields = {"vendors": ("contact", "phone", "email", "website", "account_no", "notes"),
-                  "users": ("initials", "title", "email", "phone")}.get(table, ())
-        d.update({f: r.text(f.replace("_", "")) or None for f in fields})
+        fields = {"vendors": {"contact": "contact", "phone": "phone", "email": "email", "website": "website",
+                              "doc_url": "qcdocumentaddress", "account_no": "accountno", "notes": "notes"},
+                  "users": {k: k for k in ("initials", "title", "email", "phone")}}.get(table, {})
+        d.update({f: r.text(col) or None for f, col in fields.items()})
         if table == "users":
             d["part_id"] = lookup("parts", r.text("part"))
         if r.get("active") is not None:

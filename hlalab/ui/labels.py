@@ -15,13 +15,14 @@ SIZES = {  # key: (name, label width mm, label height mm)
 
 
 def describe(rec, kind):
+    no = f"Item# {rec['item_no']}" if rec["item_no"] else ""
     if kind == "item":
         return {"code": rec["barcode"], "qr": item_payload(rec), "title": rec["name"],
-                "lines": [f"Cat# {rec['catalog_no']}", rec["vendor_name"], rec["storage_name"]], "bold": ""}
+                "lines": [f"Cat# {rec['catalog_no']}", rec["vendor_name"], rec["storage_name"]], "bold": "", "no": no}
     exp = f"EXP {rec['expiry'] or '-'}"
     if rec["opened_date"]:
         exp = f"OPEN {rec['opened_date']}  USE BY {rec['use_by'] or '-'}"
-    return {"code": rec["barcode"], "qr": lot_payload(rec), "title": rec["item_name"], "bold": exp,
+    return {"code": rec["barcode"], "qr": lot_payload(rec), "title": rec["item_name"], "bold": exp, "no": no,
             "lines": [f"Cat# {rec['catalog_no']}  Lot {rec['lot_no'] or '-'}",
                       f"Rcv {rec['received_date']}  {rec['storage_name']}" + ("  QC" if rec["qc_required"] else "")]}
 
@@ -42,7 +43,7 @@ def draw_label(p, rect, d, dots_mm):
     small = min(2.5, r.height() / dots_mm / 9.5)
     code_font = font(small)
     text_h = QFontMetricsF(code_font, p.device()).height()
-    bar_h = r.height() * .25
+    bar_h = r.height() * .23
     # Code 128 across the bottom, with the 10-module quiet zone each side
     bits = code128_modules(d["code"])
     unit = max(1, int(r.width() // (len(bits) + 20)))
@@ -53,7 +54,7 @@ def draw_label(p, rect, d, dots_mm):
         if bit == "1":
             p.fillRect(x0 + n * unit, y0, unit, int(bar_h), Qt.black)
     p.setFont(code_font)
-    p.drawText(QRectF(r.left(), r.bottom() - text_h, r.width(), text_h), Qt.AlignCenter, d["code"])
+    p.drawText(QRectF(r.left(), r.bottom() - text_h, r.width(), text_h), Qt.AlignCenter, "   ".join(t for t in (d["code"], d["no"]) if t))
 
     top = QRectF(r.left(), r.top(), r.width(), y0 - r.top() - .8 * dots_mm)
     qr = qr_matrix(d["qr"])
@@ -68,21 +69,23 @@ def draw_label(p, rect, d, dots_mm):
     tx = qx + side + max(4 * cell, 1.5 * dots_mm)
     y = top.top()
 
+    lines = [(d["title"], 1.2, True), *([(d["bold"], 1.2, True)] if d["bold"] else []), *((t, 1, False) for t in d["lines"])]
+    height = lambda k: sum(QFontMetricsF(font(small * s * k, b), p.device()).height() for _, s, b in lines)  # noqa: E731
+    fit = 1.0
+    while height(fit) > top.height() and fit > .5:  # smaller text rather than a missing line
+        fit -= .02
+    d["_fits"] = height(fit) <= top.height()
+
     def line(text, f):
         nonlocal y
         fm = QFontMetricsF(f, p.device())
-        if y + fm.height() > top.bottom() + fm.descent():
-            return
         p.setFont(f)
         p.drawText(QRectF(tx, y, r.right() - tx, fm.height()), Qt.AlignLeft | Qt.AlignVCenter,
                    fm.elidedText(text, Qt.ElideRight, r.right() - tx))
         y += fm.height()
 
-    line(d["title"], font(small * 1.2, True))
-    if d["bold"]:
-        line(d["bold"], font(small * 1.2, True))
-    for t in d["lines"]:
-        line(t, font(small))
+    for text, size, bold in lines:
+        line(text, font(small * size * fit, bold))
 
 
 def label_image(d, size="57x32", dpi=203):

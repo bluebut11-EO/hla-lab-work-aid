@@ -1,9 +1,11 @@
 import sqlite3
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
-from hlalab.db import DEFAULT_PARTS, DEFAULT_STORAGE, Invalid, Store, sqlite_uri
+from hlalab import db
+from hlalab.db import DEFAULT_PARTS, DEFAULT_STORAGE, SCHEMA_VERSION, Invalid, Store, sqlite_uri
 
 
 def day(n):
@@ -109,6 +111,75 @@ def test_duplicates_and_removal(stocked):
     assert s.remove("vendors", s.ids["v"]) == "hidden" and s.value("SELECT active FROM vendors WHERE id=?", (s.ids["v"],)) == 0
     p = s.save("parts", {"name": "New part"})
     assert s.remove("parts", p) == "deleted"
+
+
+def test_billing_item_number_is_optional_and_unique(stocked):
+    s, i = stocked, stocked.ids["i"]
+    other = {"vendor_id": s.ids["v"], "part_id": 1, "storage_id": 1}
+    a = s.save("items", {"name": "A", "catalog_no": "A", "item_no": "", **other})
+    s.save("items", {"name": "B", "catalog_no": "B", "item_no": None, **other})  # any number of items may be unregistered
+    s.save("items", {"item_no": " AB-104 "}, i)
+    s.save("items", {"item_no": "ab-104"}, i)  # its own number is not a duplicate
+    with pytest.raises(Invalid, match="Kit"):
+        s.save("items", {"item_no": "AB-104"}, a)
+    with pytest.raises(Invalid, match="Kit"):
+        s.save("items", {"name": "C", "catalog_no": "C", "item_no": "AB-104", **other})
+    assert s.order(s.ids["o"])["item_no"] == s.lot(recv(s, 1)[0])["item_no"] == "ab-104"
+    s.save("items", {"item_no": ""}, i)
+    s.save("items", {"item_no": "AB-104"}, a)
+
+
+OLD = Path(__file__).parent / "data" / "v1.0.0.sqlite"  # written by the released 1.0.0
+
+
+def check_upgraded(s):
+    lot = s.row("SELECT * FROM v_lots")
+    assert (lot["qty_current"], lot["lot_no"], lot["qc_status"], lot["item_no"], lot["order_no"]) == (2, "A1", "pass", None, "PO-1")
+    assert s.value("SELECT COUNT(*) FROM v_items") == 2 and s.value("SELECT COUNT(*) FROM moves") == 2
+    assert s.value("PRAGMA user_version") == SCHEMA_VERSION and s.value("PRAGMA integrity_check") == "ok"
+
+
+def test_data_from_1_0_0_is_upgraded_when_someone_edits(tmp_path):
+    p = tmp_path / "HLA_Lab_Aid.db"
+    p.write_bytes(OLD.read_bytes())
+    s = Store(p)
+    s.open_view()
+    check_upgraded(s)
+    assert p.read_bytes() == OLD.read_bytes(), "looking must not change the shared file"
+    s.open_edit()
+    check_upgraded(s)
+    s.save("items", {"item_no": "104455"}, 1)
+    kept, = (tmp_path / "backups").glob("*before-upgrade_v1_*.db")
+    assert sqlite3.connect(kept).execute("PRAGMA user_version").fetchone()[0] == 1
+    new = Store(tmp_path / "new" / "HLA_Lab_Aid.db")
+    new.open_edit()
+    shape = "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite%' ORDER BY 1, 2"
+    assert s.rows(shape) == new.rows(shape)
+    for t in s.rows("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"):
+        cols = f"SELECT name FROM pragma_table_info('{t['name']}') ORDER BY 1"
+        assert s.rows(cols) == new.rows(cols), t
+    new.close()
+    s.restore_from(kept)  # an old backup is brought up to date as well
+    check_upgraded(s)
+    s.close()
+    s.open_edit()
+    check_upgraded(s)
+    s.close()
+    assert len(list((tmp_path / "backups").glob("*before-upgrade*"))) == 1
+
+
+def test_failed_upgrade_leaves_the_file_as_it_was(tmp_path, monkeypatch):
+    p = tmp_path / "HLA_Lab_Aid.db"
+    p.write_bytes(OLD.read_bytes())
+    monkeypatch.setitem(db.UPGRADES, 1, db.UPGRADES[1] + "SELECT * FROM missing;")
+    with pytest.raises(sqlite3.Error):
+        Store(p).open_edit()
+    assert sqlite3.connect(p).execute("PRAGMA user_version").fetchone()[0] == 1 and not p.with_suffix(".lock").exists()
+    monkeypatch.undo()
+    s = Store(p)
+    s.open_edit()
+    check_upgraded(s)
+    s.close()
 
 
 def test_every_change_is_in_the_history(stocked):

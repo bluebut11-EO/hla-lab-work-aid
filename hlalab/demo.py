@@ -2,6 +2,9 @@
 import random
 from datetime import date, datetime, timedelta
 
+from .i18n import T, lang, set_lang
+from .qcform import starters
+
 VENDORS = [("Demo Genomics", "NGS / SBT"), ("Sample Bio Supply", "Serology"), ("Example Bead Co.", "Luminex"),
            ("Placeholder Scientific", "General lab")]
 USERS = [("Alex Kim", "AK", "Lab manager", None), ("Jamie Park", "JP", "Technologist", 1),
@@ -21,7 +24,54 @@ ITEMS = [
     ("Nitrile Gloves M", 4, "PS-GLM", 4, 1, "box", 0, 8, 10), ("96-Well PCR Plates", 4, "PS-P096", 4, 1, "pack", 0, 3, 4),
 ]
 
+# Not every item has been registered by the billing department yet
+NOT_REGISTERED = {"DG-2004", "SB-0411", "PS-P096"}
 RUNS = ["NGS", "XM", "LMX", "GEN"]  # run names are made up, never patient identifiers
+
+
+def pdf(*lines):
+    """A one-page PDF, enough to stand in for a vendor's certificate."""
+    text = "BT /F1 13 Tf 60 720 Td 20 TL " + " ".join(f"({s}) Tj T*" for s in lines) + " ET"
+    parts = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+             f"<< /Length {len(text)} >>\nstream\n{text}\nendstream", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, at = "%PDF-1.4\n", []
+    for n, p in enumerate(parts, 1):
+        at.append(len(out))
+        out += f"{n} 0 obj\n{p}\nendobj\n"
+    table = "".join(f"{x:010d} 00000 n \n" for x in at)
+    return (out + f"xref\n0 {len(at) + 1}\n0000000000 65535 f \n{table}trailer\n<< /Size {len(at) + 1} /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF\n").encode()
+
+
+def seed_qc(store, now):
+    """QC forms with invented limits, a filled-in record of each result, and certificates for some lots."""
+    limits = {"Luminex antibody reagent": [(10000, None), (1000, None), (50, None), ("DEMO-A, DEMO-B", None)],
+              "Molecular typing kit": [("DEMO*01:01, DEMO*02:01", None), (None, None), (100, None)],
+              "Crossmatch reagent": [(200, None), (50, None), (80, None)], "Receiving check": [(None, None)] * 4}
+    items = {"Luminex antibody reagent": {12, 13, 14}, "Molecular typing kit": {1, 2, 3}, "Crossmatch reagent": {7, 8, 10, 11}, "Receiving check": None}
+    good = {"Luminex antibody reagent": ["14250", "310", "87", "DEMO-A, DEMO-B"], "Molecular typing kit": ["DEMO*01:01, DEMO*02:01", "yes", "412"],
+            "Crossmatch reagent": ["318", "21", "94"]}
+    was, shown = lang(), starters()
+    set_lang("en")
+    order = [name for name, _ in starters()]
+    set_lang(was)
+    for key, pairs in limits.items():
+        name, spec = shown[order.index(key)]
+        for t, (a, b) in zip(spec["tests"], pairs):
+            t["a"], t["b"] = a, b
+        form = store.save_qc_form(name + " (demo)", {**spec, "steps": T("데모 기준값입니다. 실제 기준이 아닙니다.", "Demo limits. Not real criteria.")}, None, items[key])
+        if key not in good:
+            continue
+        lots = store.rows("SELECT * FROM v_lots WHERE qc_form_id=? AND qc_status='pass' ORDER BY id DESC LIMIT 2", (form,))
+        for n, lot in enumerate(lots):
+            day = min(date.fromisoformat(lot["qc_date"]), now)
+            values = {"tests": {t["name"]: v for t, v in zip(spec["tests"], good[key])},
+                      "fields": {f["name"]: v for f, v in zip(spec["fields"], ("Demo instrument 1", f"QC-{day:%m%d}", "Demo control 1"))}}
+            rid = store.save_qc_record(lot["id"], form, values, lot["qc_by"], day.isoformat())
+            if n:
+                store.review_qc_record(rid, 1, min(day + timedelta(days=1), now).isoformat())
+            store.add_doc(lot["id"], f"{lot['catalog_no']} {lot['lot_no']} CoA.pdf",
+                          pdf("DEMO CERTIFICATE - NOT A REAL DOCUMENT", f"Product: {lot['catalog_no']}", f"Lot: {lot['lot_no']}", f"Expires: {lot['expiry']}"), "coa", None, 1)
 
 
 def seed(store):
@@ -36,7 +86,8 @@ def seed(store):
                              "email": f"{name.split()[0].lower()}@lab.example"})
     for n, v, c, p, st, u, qc, mn, _ in ITEMS:
         store.save("items", {"name": n, "vendor_id": v, "catalog_no": c, "part_id": p, "storage_id": st, "unit": u,
-                             "qc_required": qc, "min_stock": mn})
+                             "qc_required": qc, "min_stock": mn,
+                             "item_no": None if c in NOT_REGISTERED else str(104000 + 37 * len(n) + 211 * p + sum(map(ord, c)))})
     with store.write():
         for ago in range(5, -1, -1):
             for iid, it in enumerate(ITEMS, 1):
@@ -83,3 +134,4 @@ def seed(store):
         lots = store.rows("SELECT id FROM lots WHERE qty_current>0 AND expiry IS NOT NULL AND qc_status<>'pending' ORDER BY id LIMIT 3")
         for r, days in zip(lots, (-4, 12, 27)):
             store.conn.execute("UPDATE lots SET expiry=? WHERE id=?", ((now + timedelta(days=days)).isoformat(), r["id"]))
+        seed_qc(store, now)

@@ -1,10 +1,12 @@
 """Data entry windows."""
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit, QPlainTextEdit, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit, QPlainTextEdit, QSpinBox, QTabWidget, QVBoxLayout
 
 from ..db import Invalid, fmt_qty, today
+from ..docs import SITES
 from ..i18n import T, status_label
 from .labels import LabelDialog
-from .widgets import DateBox, Form, Pick, Table, ask, button, guarded, hbox, label, qty_box
+from .lotdocs import DocsPanel
+from .widgets import DateBox, Form, Pick, Table, ask, button, flow, guarded, hbox, label, qty_box
 
 
 def choices(store, table, keep=None):
@@ -14,7 +16,7 @@ def choices(store, table, keep=None):
 
 
 def item_choices(store, keep=None):
-    return store.rows("SELECT id, name || '  [' || vendor_name || ' ' || catalog_no || ']' name FROM v_items "
+    return store.rows("SELECT id, name || '  [' || vendor_name || ' ' || catalog_no || COALESCE(' · #' || item_no, '') || ']' name FROM v_items "
                       "WHERE active=1 OR id=? ORDER BY name COLLATE NOCASE", (keep,))
 
 
@@ -27,7 +29,8 @@ def notes_box(text):
 
 FIELDS = {
     "vendors": [("name", "벤더 이름", "Vendor name"), ("contact", "담당자", "Contact"), ("phone", "전화", "Phone"),
-                ("email", "이메일", "Email"), ("website", "웹사이트", "Website"), ("account_no", "고객 번호", "Account no."),
+                ("email", "이메일", "Email"), ("website", "웹사이트", "Website"),
+                ("doc_url", "QC 문서 주소", "QC document address"), ("account_no", "고객 번호", "Account no."),
                 ("notes", "메모", "Notes")],
     "users": [("name", "이름", "Name"), ("initials", "이니셜", "Initials"), ("title", "직책", "Title"),
               ("email", "이메일", "Email"), ("phone", "전화", "Phone")],
@@ -53,6 +56,14 @@ class RecordForm(Form):
         self.w = {}
         for key, ko, en in FIELDS[table]:
             w = notes_box(rec.get(key)) if key == "notes" else QLineEdit(rec.get(key) or "")
+            if key == "doc_url":
+                w = QComboBox(editable=True)
+                for s in SITES:
+                    w.addItem(s[3])
+                w.setCurrentText(rec.get(key) or "")
+                w.lineEdit().setPlaceholderText(T("비워 두면 알려진 벤더는 자동으로 찾습니다", "Leave empty: known vendors are found by name"))
+                w.setToolTip(T("주소에 {lot}과 {catalog}를 넣으면 그 자리에 번호가 들어갑니다", "{lot} and {catalog} in the address are replaced with the numbers"))
+                w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             self.w[key] = self.add(T(ko, en) + (" *" if key == "name" else ""), w)
         self.part = None
         if table == "users":
@@ -63,7 +74,7 @@ class RecordForm(Form):
             self.add("", self.active)
 
     def save(self):
-        d = {k: (w.toPlainText() if isinstance(w, QPlainTextEdit) else w.text()) for k, w in self.w.items()}
+        d = {k: (w.toPlainText() if isinstance(w, QPlainTextEdit) else w.currentText() if isinstance(w, QComboBox) else w.text()) for k, w in self.w.items()}
         d["active"] = int(self.active.isChecked())
         if self.part:
             d["part_id"] = self.part.value()
@@ -80,6 +91,8 @@ class ItemForm(Form):
         self.form.addRow(T("벤더 *", "Vendor *"), hbox(self.vendor, button(T("새 벤더", "New vendor"), self.new_vendor)))
         self.vendor.setSizePolicy(self.name.sizePolicy())
         self.cat = self.add("Catalog # *", QLineEdit(r.get("catalog_no") or ""))
+        self.item_no = self.add("Item #", QLineEdit(r.get("item_no") or ""))
+        self.item_no.setPlaceholderText(T("Billing 부서 번호. 등록 전이면 비워 두세요", "From the billing department. Leave empty if not registered"))
         self.part = self.add(T("파트 *", "Part *"), Pick(choices(store, "parts", r.get("part_id")), r.get("part_id") or part_id))
         self.storage = self.add(T("보관 장소 *", "Storage *"), Pick(choices(store, "storage", r.get("storage_id")), r.get("storage_id")))
         self.unit = self.add(T("단위", "Unit"), QComboBox(editable=True))
@@ -92,6 +105,7 @@ class ItemForm(Form):
         self.qc = QCheckBox(T("받을 때마다 QC 필요 (새 Lot, 새 배송)", "QC needed for every new lot or shipment"))
         self.qc.setChecked(bool(r.get("qc_required")))
         self.add("QC", self.qc)
+        self.qc_form = self.add(T("QC 양식", "QC form"), Pick(choices(store, "qc_forms", r.get("qc_form_id")), r.get("qc_form_id"), "-"))
         self.notes = self.add(T("메모", "Notes"), notes_box(r.get("notes")))
         self.active = QCheckBox(T("사용 중 (끄면 선택 목록에서 숨김)", "Active (turn off to hide from lists)"))
         self.active.setChecked(bool(r.get("active", 1)))
@@ -106,9 +120,10 @@ class ItemForm(Form):
     def save(self):
         self.saved_id = self.store.save("items", {
             "name": self.name.text(), "vendor_id": self.vendor.value(), "catalog_no": self.cat.text(),
+            "item_no": self.item_no.text(),
             "part_id": self.part.value(), "storage_id": self.storage.value(), "unit": self.unit.currentText(),
             "min_stock": self.minimum.value(), "open_days": self.open_days.value() or None, "qc_required": int(self.qc.isChecked()),
-            "notes": self.notes.toPlainText(), "active": int(self.active.isChecked())}, self.rec and self.rec["id"])
+            "qc_form_id": self.qc_form.value(), "notes": self.notes.toPlainText(), "active": int(self.active.isChecked())}, self.rec and self.rec["id"])
 
 
 class OrderForm(Form):
@@ -136,9 +151,10 @@ class OrderForm(Form):
     def show_item(self, _=0, keep_part=False):
         i = self.store.item(self.item.currentData()) if self.item.currentData() else None
         if not i:
-            self.info.setText(T("이름, 벤더, Catalog #로 찾을 수 있습니다.", "Search by name, vendor or catalog number."))
+            self.info.setText(T("이름, 벤더, Catalog #, Item #로 찾을 수 있습니다.", "Search by name, vendor, catalog # or item #."))
             return
-        self.info.setText(f"{i['vendor_name']} · {i['catalog_no']} · {i['storage_name']} · "
+        no = f"Item # {i['item_no']}" if i["item_no"] else T("Item # 없음", "No item #")
+        self.info.setText(f"{no} · {i['vendor_name']} · {i['catalog_no']} · {i['storage_name']} · "
                           + T(f"현재 {fmt_qty(i['stock'])} {i['unit']}, 주문 중 {fmt_qty(i['on_order'])}",
                               f"{fmt_qty(i['stock'])} {i['unit']} in stock, {fmt_qty(i['on_order'])} on order"))
         if not keep_part:
@@ -325,10 +341,11 @@ class QCForm(Form):
 class LotCard(QDialog):
     """Everything about one barcode. Opens when a label is scanned."""
 
-    def __init__(self, win, lot_id):
+    def __init__(self, win, lot_id, tab=None):
         super().__init__(win)
         self.win, self.lot_id = win, lot_id
-        self.setMinimumSize(760, 600)
+        self.setMinimumSize(800, 640)
+        self.resize(840, 700)
         self.head = label("", "title", True)
         self.sub = label("", "muted", True)
         self.body = label("", "", True)
@@ -342,13 +359,22 @@ class LotCard(QDialog):
         lay.setSpacing(12)
         for w in (self.head, self.sub, self.body):
             lay.addWidget(w)
-        lay.addLayout(hbox(self.b_use, self.b_open, button(T("QC 결과", "QC result"), lambda: self.act(QCForm)),
+        lay.addLayout(flow(self.b_use, self.b_open, button(T("QC 양식 작성", "Fill in QC form"), self.fill),
+                           button(T("QC 결과", "QC result"), lambda: self.act(QCForm)),
                            button(T("수량 조정", "Adjust"), lambda: self.act(StockForm, "adjust")),
                            button(T("폐기", "Dispose"), lambda: self.act(StockForm, "dispose")),
                            button(T("정보 수정", "Edit"), lambda: self.act(LotForm)),
-                           button(T("라벨 인쇄", "Print label"), self.print), None))
-        lay.addWidget(label(T("입출고 기록", "Stock history"), "h2"))
-        lay.addWidget(self.table, 1)
+                           button(T("라벨 인쇄", "Print label"), self.print)))
+        self.docs = DocsPanel(win, self)
+        self.records = Table([("id", T("기록 번호", "Record no."), "num"), ("performed_date", T("QC 날짜", "QC date"), "text"),
+                              ("result", T("판정", "Result"), "status"), ("form_name", T("양식", "Form"), "text"),
+                              ("performed_name", T("수행자", "Performed by"), "text"), ("reviewed_name", T("검토자", "Reviewed by"), "text")])
+        self.records.opened.connect(lambda r: self.view(r["id"]))
+        self.tabs = QTabWidget()
+        for w, t in ((self.table, T("입출고 기록", "Stock history")), (self.docs, ""), (self.records, "")):
+            self.tabs.addTab(w, t)
+        self.tabs.setCurrentIndex(1 if tab == "docs" else 0)
+        lay.addWidget(self.tabs, 1)
         lay.addLayout(hbox(None, button(T("닫기", "Close"), self.accept)))
         self.load()
 
@@ -359,7 +385,8 @@ class LotCard(QDialog):
             return
         self.setWindowTitle(lot["barcode"])
         self.head.setText(lot["item_name"])
-        self.sub.setText(f"{lot['barcode']} · {lot['part_name']} · {lot['vendor_name']} · Cat# {lot['catalog_no']}")
+        self.sub.setText(f"{lot['barcode']} · {lot['part_name']} · {lot['vendor_name']} · Cat# {lot['catalog_no']}"
+                         + (f" · Item# {lot['item_no']}" if lot["item_no"] else ""))
         left = "" if lot["days_left"] is None else T(f" ({lot['days_left']}일 남음)", f" ({lot['days_left']} days left)") \
             if lot["days_left"] >= 0 else T(" (만료됨)", " (expired)")
         rows = [(T("현재 수량", "In stock"), f"<b>{fmt_qty(lot['qty_current'])} {lot['unit']}</b> / {fmt_qty(lot['qty_received'])}"),
@@ -378,6 +405,18 @@ class LotCard(QDialog):
         self.b_open.setEnabled(lot["qty_current"] > 0 and not lot["opened_date"])
         self.table.set_rows(self.win.store.rows("SELECT m.id, m.ts, m.kind, m.delta, u.name user, m.run_ref, m.note FROM moves m "
                                                 "LEFT JOIN users u ON u.id=m.user_id WHERE lot_id=? ORDER BY m.id DESC", (self.lot_id,)))
+        self.docs.load(lot)
+        self.records.set_rows(self.win.store.rows("SELECT * FROM v_qc_records WHERE lot_id=? ORDER BY id DESC", (self.lot_id,)))
+        self.tabs.setTabText(1, T("QC 문서", "QC documents") + f" ({lot['docs']})")
+        self.tabs.setTabText(2, T("QC 기록", "QC records") + f" ({len(self.records.src.data_rows)})")
+
+    def fill(self):
+        if self.win.fill_qc(self.lot_id, self):
+            self.load()
+
+    def view(self, record_id):
+        self.win.pages["qc"].view(record_id)
+        self.load()
 
     def act(self, form, *args):
         if self.win.ensure_edit() and form(self, self.win.store, self.win.store.lot(self.lot_id), *args).exec():

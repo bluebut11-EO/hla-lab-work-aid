@@ -17,13 +17,13 @@ from ..config import DB_NAME, Config
 from ..db import Store
 from ..i18n import T
 from ..lock import LockHeld
-from . import pages, theme
+from . import pages, qc, theme
 from .dialogs import LotCard, OrderForm, ReceiveForm, RecordForm
 from .labels import LabelDialog
 from .widgets import EXPECTED, Form, button, explain, guarded, hbox, label
 
 PAGES = [("home", pages.Home), ("orders", pages.Orders), ("received", pages.Received), ("stock", pages.Stock),
-         ("catalog", pages.Catalog), ("users", pages.Users), ("reports", pages.Reports), ("data", pages.Data),
+         ("qc", qc.QC), ("catalog", pages.Catalog), ("users", pages.Users), ("reports", pages.Reports), ("data", pages.Data),
          ("settings", pages.Settings)]
 
 
@@ -133,9 +133,10 @@ class Window(QMainWindow):
             self.stack.addWidget(area)
             b = QPushButton(T(*cls.title))
             b.setCheckable(True)
-            b.setToolTip(f"Alt+{n + 1}")
+            key_no = (n + 1) % 10
+            b.setToolTip(f"Alt+{key_no}")
             b.clicked.connect(lambda _=False, k=key: self.go(k))
-            QShortcut(QKeySequence(f"Alt+{n + 1}"), self, lambda k=key: self.go(k))
+            QShortcut(QKeySequence(f"Alt+{key_no}"), self, lambda k=key: self.go(k))
             self.nav.addButton(b, n)
             nl.addWidget(b)
         nl.addStretch(1)
@@ -381,8 +382,25 @@ class Window(QMainWindow):
             LabelDialog(self, [self.store.lot(i) for i in f.ids], "lot", self.cfg).exec()
 
     @guarded
-    def open_lot(self, lot_id):
-        LotCard(self, lot_id).exec()
+    def open_lot(self, lot_id, tab=None):
+        LotCard(self, lot_id, tab).exec()
+
+    @guarded
+    def fill_qc(self, lot_id, parent=None):
+        """Fill in the QC form of a lot, file the finished document and show it."""
+        if not self.store.value("SELECT 1 FROM qc_forms WHERE active=1"):
+            QMessageBox.information(parent or self, T("QC 양식 없음", "No QC forms yet"), T(
+                "먼저 QC 화면의 '양식 만들기'에서 양식을 만드세요.", "First make a form under 'Form generator' on the QC screen."))
+            return False
+        if not self.ensure_edit():
+            return False
+        f = qc.FillForm(parent or self, self.store, self.store.lot(lot_id))
+        if not f.exec():
+            return False
+        qc.file_record(self.store, f.saved_id)
+        self.changed()
+        qc.RecordView(self, f.saved_id).exec()
+        return True
 
     @guarded
     def on_scan(self):
@@ -393,9 +411,10 @@ class Window(QMainWindow):
         code = parse_scan(text)
         lot = self.store.value("SELECT id FROM lots WHERE barcode=?", (code,)) if code else None
         item = self.store.value("SELECT id FROM items WHERE barcode=?", (code,)) if code else None
-        if not (lot or item):  # a vendor's own barcode, catalog number or lot number
+        if not (lot or item):  # a vendor's own barcode, item number, catalog number or lot number
             lots = self.store.rows("SELECT id FROM lots WHERE lot_no=? COLLATE NOCASE", (text,))
-            items = self.store.rows("SELECT id FROM items WHERE catalog_no=?", (text,))
+            items = self.store.rows("SELECT id FROM items WHERE item_no=?", (text,)) \
+                or self.store.rows("SELECT id FROM items WHERE catalog_no=?", (text,))
             lot = lots[0]["id"] if len(lots) == 1 else None
             item = items[0]["id"] if len(items) == 1 and not lots else None
             if len(lots) > 1:

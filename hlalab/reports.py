@@ -67,12 +67,12 @@ def usage_month(s, start, end, part):
 
 def usage_item(s, start, end, part):
     w, a = _where("substr(m.ts,1,10)", start, end, part, "l.part_id")
-    rows = s.rows(f"SELECT l.item_name, l.part_name, l.part_id, l.catalog_no, l.unit, -SUM(m.delta) used, COUNT(*) n "
+    rows = s.rows(f"SELECT l.item_name, l.part_name, l.part_id, l.item_no, l.catalog_no, l.unit, -SUM(m.delta) used, COUNT(*) n "
                   f"FROM moves m JOIN v_lots l ON l.id=m.lot_id WHERE m.kind='use' AND {w} "
                   "GROUP BY l.item_id, l.part_id ORDER BY used DESC, l.item_name", a)
-    return ([T("아이템", "Item"), T("파트", "Part"), "Catalog #", T("사용 수량", "Qty used"), T("단위", "Unit"),
+    return ([T("아이템", "Item"), "Item #", T("파트", "Part"), "Catalog #", T("사용 수량", "Qty used"), T("단위", "Unit"),
              T("사용 횟수", "Times used")],
-            [[r["item_name"], r["part_name"], r["catalog_no"], r["used"], r["unit"], r["n"]] for r in rows],
+            [[r["item_name"], r["item_no"], r["part_name"], r["catalog_no"], r["used"], r["unit"], r["n"]] for r in rows],
             _bars(_colored(s, rows), "item_name", "used", SERIES[0]))
 
 
@@ -86,9 +86,9 @@ def _colored(s, rows):
 def stock_item(s, start, end, part):
     rows = s.rows("SELECT * FROM v_items WHERE (active=1 OR stock>0)" + (" AND part_id=?" if part else "")
                   + " ORDER BY stock DESC, name", [part] if part else [])
-    return ([T("아이템", "Item"), T("파트", "Part"), T("벤더", "Vendor"), "Catalog #", T("현재 수량", "In stock"),
+    return ([T("아이템", "Item"), "Item #", T("파트", "Part"), T("벤더", "Vendor"), "Catalog #", T("현재 수량", "In stock"),
              T("사용 가능", "Usable"), T("최소 재고", "Minimum"), T("주문 중", "On order"), T("단위", "Unit"), T("상태", "Level")],
-            [[r["name"], r["part_name"], r["vendor_name"], r["catalog_no"], r["stock"], r["usable"], r["min_stock"],
+            [[r["name"], r["item_no"], r["part_name"], r["vendor_name"], r["catalog_no"], r["stock"], r["usable"], r["min_stock"],
               r["on_order"], r["unit"], status_label(r["level"])] for r in rows],
             _bars(_colored(s, rows), "name", "stock", SERIES[0]))
 

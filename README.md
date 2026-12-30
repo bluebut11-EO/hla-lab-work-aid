@@ -26,6 +26,7 @@ IT 부서의 일괄 설치: `Setup.exe /VERYSILENT /LOCALDIR="C:\Documents\HLA" 
 | 주문 | 새 주문, 수령 처리, 파트·상태별 보기 |
 | 받은 아이템 | Lot, 유효기간, 개봉일, QC 결과, 바코드 인쇄 |
 | 재고 | 파트별 현재 수량, 사용·조정·폐기 |
+| QC | QC할 Lot, Lot별 벤더 문서, QC 양식 만들기와 작성, PDF·Word |
 | 아이템 · 벤더 · 파트 | 아이템, 벤더, 파트, 보관 장소를 더하고 고치고 빼기 |
 | 사용자 | 주문·수령·QC를 기록할 사람 |
 | 보고서 | 그래프와 표 10가지. Excel, PDF, 인쇄 |
@@ -36,6 +37,12 @@ IT 부서의 일괄 설치: `Setup.exe /VERYSILENT /LOCALDIR="C:\Documents\HLA" 
 
 **바코드.** 아이템마다, 받은 Lot마다 고유 번호가 생깁니다. 라벨에는 스캐너용 Code 128과, Lot·유효기간·주문 번호를 담은 QR이 함께 인쇄됩니다. 스캔하면 바로 그 Lot이 열립니다.
 
+**QC 문서와 양식.** 성적서와 설명서를 Lot별로 저장합니다. GenDx/CareDx(Olerup) 문서는 Lot 번호로 바로 받고, 다른 벤더는 알맞은 페이지를 열어 줍니다. 양식 만들기에서 검사 항목, 패스 조건, 적을 내용을 정하면 QC 문서가 만들어지고, 결과를 적으면 합격 여부를 판정해 PDF로 그 Lot에 저장합니다. 기준 숫자는 랩에서 정한 값을 넣어야 합니다.
+
+| QC 양식 만들기 | QC 기록 |
+|---|---|
+| ![QC 양식](docs/images/dialog_qc_form.png) | ![QC 기록](docs/images/dialog_qc_record.png) |
+
 | 바코드 라벨 | 보고서 |
 |---|---|
 | ![라벨](docs/images/dialog_labels.png) | ![보고서](docs/images/report.png) |
@@ -45,7 +52,7 @@ IT 부서의 일괄 설치: `Setup.exe /VERYSILENT /LOCALDIR="C:\Documents\HLA" 
 | ![받은 아이템](docs/images/received.png) | ![재고](docs/images/stock.png) |
 
 ## English
-A Windows program for ordering, receiving, labelling and tracking reagents in an HLA lab. Several PCs share one database file in a shared folder; one person edits at a time and others are warned and can view. It prints Code 128 and QR labels for each received lot, tracks expiration, opened dates, QC and which lots went into which run, and draws ten reports. Data moves in and out as Excel, XML or Microsoft Access. Switch to English in Settings. Do not enter patient information; this is not a validated clinical system.
+A Windows program for ordering, receiving, labelling and tracking reagents in an HLA lab. Several PCs share one database file in a shared folder; one person edits at a time and others are warned and can view. It prints Code 128 and QR labels for each received lot, tracks expiration, opened dates, QC and which lots went into which run, and draws ten reports. It files vendor certificates per lot, and a form generator turns your own checks and pass criteria into QC forms (PDF or Word) that are judged as you fill them in. Data moves in and out as Excel, XML or Microsoft Access. Switch to English in Settings. Do not enter patient information; this is not a validated clinical system.
 
 ## 개발
 Linux Mint에서 `./setup.sh`, 그다음 `.venv/bin/python main.py --demo`. 구조는 [docs/DESIGN.md](docs/DESIGN.md), 보안은 [docs/SECURITY.md](docs/SECURITY.md), 규칙은 [CLAUDE.md](CLAUDE.md)에 있습니다.

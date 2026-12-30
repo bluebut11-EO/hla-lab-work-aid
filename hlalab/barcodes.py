@@ -54,7 +54,7 @@ def _clean(value):
 def lot_payload(lot):
     """QR text: barcode first so any reader can find it, then the lot's details."""
     parts = ["HLA1", lot["barcode"]]
-    for tag, key in (("ITEM", "item_name"), ("CAT", "catalog_no"), ("LOT", "lot_no"), ("EXP", "expiry"),
+    for tag, key in (("ITEM", "item_name"), ("ITEMNO", "item_no"), ("CAT", "catalog_no"), ("LOT", "lot_no"), ("EXP", "expiry"),
                      ("OPEN", "opened_date"),
                      ("RCV", "received_date"), ("PO", "order_no"), ("STO", "storage_name"),
                      ("QC", "qc_status")):
@@ -66,7 +66,8 @@ def lot_payload(lot):
 
 
 def item_payload(item):
-    return "|".join(["HLA1", item["barcode"], f"ITEM={_clean(item['name'])}", f"CAT={_clean(item['catalog_no'])}"])
+    no = [f"ITEMNO={_clean(item['item_no'])}"] if item["item_no"] else []
+    return "|".join(["HLA1", item["barcode"], f"ITEM={_clean(item['name'])}", *no, f"CAT={_clean(item['catalog_no'])}"])
 
 
 def qr_matrix(text):

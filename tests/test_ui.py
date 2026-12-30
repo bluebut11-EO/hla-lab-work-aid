@@ -46,11 +46,15 @@ def to_pil(img):
 @pytest.mark.parametrize("dpi", [203, 300, 600])
 def test_printed_label_can_be_scanned(app, full, size, dpi):
     lot = full.row("SELECT * FROM v_lots ORDER BY LENGTH(item_name) DESC LIMIT 1")
-    img = to_pil(labels.label_image(labels.describe(lot, "lot"), size, dpi))
+    full.save("items", {"item_no": "BILL-10445512"}, lot["item_id"])  # the fullest label there is
+    lot = full.lot(lot["id"])
+    d = labels.describe(lot, "lot")
+    img = to_pil(labels.label_image(d, size, dpi))
+    assert d["_fits"] and d["no"] == "Item# BILL-10445512", "every line is on the label, however small"
     found = {str(r.format).split(".")[-1].replace(" ", "").upper(): r.text for r in zxingcpp.read_barcodes(img)}
     qr = next(v for k, v in found.items() if "QR" in k)
     assert next(v for k, v in found.items() if "128" in k) == lot["barcode"]
-    assert parse_scan(qr) == lot["barcode"] and lot["lot_no"] in qr and lot["order_no"] in qr
+    assert parse_scan(qr) == lot["barcode"] and lot["lot_no"] in qr and lot["order_no"] in qr and f"ITEMNO={lot['item_no']}|" in qr
 
 
 def test_code128_reads_back(app):
@@ -75,9 +79,11 @@ def test_scan_routes_to_the_right_place(win, monkeypatch):
         win.scan.setText(text)
         win.on_scan()
     assert opened == [lot["id"]] * 2
-    win.scan.setText(lot["item_barcode"])
-    win.on_scan()
-    assert win.stack.currentWidget().widget() is win.pages["stock"] and win.pages["stock"].table.current()["id"] == lot["item_id"]
+    for text in (lot["item_barcode"], lot["item_no"]):
+        win.go("home")
+        win.scan.setText(text)
+        win.on_scan()
+        assert win.stack.currentWidget().widget() is win.pages["stock"] and win.pages["stock"].table.current()["id"] == lot["item_id"]
 
 
 def test_order_receive_use_through_the_forms(win):

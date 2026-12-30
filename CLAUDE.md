@@ -1,6 +1,6 @@
 # HLA Lab Work Aid
 
-HLA 랩의 주문·재고·바코드 Windows 프로그램 (Python 3.12, PySide6, SQLite 파일 공유). 공개 저장소. 사용자와는 한국어로 이야기한다.
+HLA 랩의 주문·재고·바코드·QC Windows 프로그램 (Python 3.12, PySide6, SQLite 파일 공유). 공개 저장소. 사용자와는 한국어로 이야기한다.
 
 방향·구조·보안에 닿는 일 전에 `docs/PRODUCT.md`, `docs/DESIGN.md`, `docs/SECURITY.md`를 읽는다.
 
@@ -19,6 +19,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python tools/screenshots.py /tmp/shots ko   
 - 화면 글자는 `T("한국어", "English")`로 둘 다 넣는다.
 - 배포된 표 구조는 `SCHEMA_VERSION`을 올리고 이전 파일을 옮기는 코드와 함께만 바꾼다.
 - 열을 더하면 db 뷰 → exchange.TABLES와 가져오기 → 화면 표 → 테스트까지 같이 고친다.
+- QC 기준 숫자를 코드에 넣지 않는다 (데모의 가상 값만 예외). 벤더 주소를 더할 때는 그 사이트를 직접 열어 확인한다.
 - 화면을 바꾸면 그림을 만들어 눈으로 본다.
 
 ## 릴리스

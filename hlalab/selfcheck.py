@@ -38,6 +38,7 @@ def _run(out, lang, work, steps):
     from .ui import theme
     from .ui.dialogs import ItemForm, LotCard, OrderForm, ReceiveForm, StockForm
     from .ui.labels import LabelDialog, describe, save_pdf
+    from .ui import qc, qcfile
     from .ui.main import PAGES, Setup, Window
     from .ui.pages import print_report, save_table
 
@@ -78,9 +79,20 @@ def _run(out, lang, work, steps):
     lots = s.rows("SELECT * FROM v_lots WHERE qty_current>0 AND expiry IS NOT NULL ORDER BY id DESC LIMIT 3")
     order = s.row("SELECT * FROM v_orders WHERE status='partial' LIMIT 1")
     expired = s.row("SELECT * FROM v_lots WHERE qty_current>0 AND days_left<0")
+    record = s.row("SELECT * FROM v_qc_records WHERE reviewed_by IS NOT NULL ORDER BY id LIMIT 1")
+    form = qc.load_form(s, record["form_id"])
+
+    def filled(d):
+        """A form halfway through, with one result outside its limit."""
+        from PySide6.QtWidgets import QLineEdit
+        for w, text in zip(d.holder.findChildren(QLineEdit), ("Demo instrument 1", "QC-0115", "", "14250", "1800", "87")):
+            w.setText(text)
+        return d
     for name, make in (("setup", lambda: Setup(cfg)), ("order", lambda: OrderForm(win, s, item_id=7)),
                        ("receive", lambda: ReceiveForm(win, s, order)), ("item", lambda: ItemForm(win, s, s.item(8))),
-                       ("lot", lambda: LotCard(win, lots[0]["id"])), ("use", lambda: StockForm(win, s, expired, "use")),
+                       ("lot", lambda: LotCard(win, lots[0]["id"])),
+                       ("lot_docs", lambda: LotCard(win, record["lot_id"], "docs")), ("qc_form", lambda: qc.FormEditor(win, s, form)),
+                       ("qc_fill", lambda: filled(qc.FillForm(win, s, s.lot(record["lot_id"])))), ("qc_record", lambda: qc.RecordView(win, record["id"])), ("use", lambda: StockForm(win, s, expired, "use")),
                        ("labels", lambda: LabelDialog(win, lots, "lot", cfg))):
         d = make()
         if name == "setup":
@@ -99,6 +111,27 @@ def _run(out, lang, work, steps):
     print_report(pr, rep.data)
     assert (out / "labels.pdf").stat().st_size > 1000 and (out / "report.pdf").stat().st_size > 1000
     steps.append("label PDF and report PDF")
+
+    tab = win.pages["qc"].tabs
+    win.go("qc")
+    for n, name in ((1, "qc_records"), (2, "qc_forms")):
+        tab.setCurrentIndex(n)
+        shot(win, name)
+    tab.setCurrentIndex(0)
+    from .qcform import document
+    rec, blocks, foot = qc.record_files(s, record["id"])
+    (out / "qc_record.pdf").write_bytes(qcfile.to_pdf(blocks, foot))
+    (out / "qc_record.docx").write_bytes(qcfile.to_docx(blocks, foot))
+    empty = document(form["name"], form["version"], form["spec"])
+    (out / "qc_empty_form.pdf").write_bytes(qcfile.to_pdf(empty, qc.footer(form["name"], form["version"])))
+    (out / "qc_empty_form.docx").write_bytes(qcfile.to_docx(empty, qc.footer(form["name"], form["version"])))
+    qc.file_record(s, record["id"])
+    filed = s.qc_record(record["id"])["doc_id"]
+    assert s.read_doc(filed)[1].startswith(b"%PDF") and rec["result"] == "pass"
+    steps.append("QC form and record as PDF and Word, record filed with its lot")
+    import ssl
+    assert ssl.create_default_context().verify_mode == ssl.CERT_REQUIRED  # needed to fetch documents from vendors
+    steps.append("secure connections available")
 
     want = {t: len(rows) for t, (_, rows) in exchange.collect(s).items()}
     for fmt in ["xlsx", "xml"] + (["mdb"] if exchange.access_available() else []):

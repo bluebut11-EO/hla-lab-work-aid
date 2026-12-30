@@ -126,7 +126,7 @@ class Home(Page):
             "open": Card(T("미수령 주문", "Orders not received"), lambda: go("orders", status="open")),
             "low": Card(T("재고 부족", "Low stock"), lambda: go("stock", level="low")),
             "soon": Card(T("만료 임박 / 만료", "Expiring / expired"), lambda: go("received", status="soon")),
-            "qc": Card(T("QC 대기", "Waiting for QC"), lambda: go("received", status="pending"))}
+            "qc": Card(T("QC 대기", "Waiting for QC"), lambda: go("qc", status="pending"))}
         grid = QGridLayout()
         grid.setSpacing(12)
         for n, c in enumerate(self.cards.values()):
@@ -200,10 +200,10 @@ class Orders(Page):
         for k, t in (("", T("모든 상태", "Any status")), ("open", T("미수령 (주문됨+일부)", "Not fully received")),
                      *((s, status_label(s)) for s in ("ordered", "partial", "received", "cancelled"))):
             self.status.addItem(t, k)
-        self.find = search_box(T("아이템, 주문 번호, 벤더, Catalog # 검색", "Search item, order no., vendor, catalog #"))
+        self.find = search_box(T("아이템, Item #, 주문 번호, 벤더, Catalog #", "Item, item #, order no., vendor, catalog #"))
         self.table = Table([
             ("status", T("상태", "Status"), "status"), ("order_no", T("주문 번호", "Order no."), "text"),
-            ("item_name", T("아이템", "Item"), "text"), ("qty", T("주문 수량", "Ordered"), "num"),
+            ("item_name", T("아이템", "Item"), "text"), ("item_no", "Item #", "text"), ("qty", T("주문 수량", "Ordered"), "num"),
             ("qty_received", T("받은 수량", "Received"), "num"), ("order_date", T("주문일", "Ordered date"), "text"),
             ("last_received", T("수령일", "Received date"), "text"), ("ordered_by_name", T("주문자", "Ordered by"), "text"),
             ("vendor_name", T("벤더", "Vendor"), "text"), ("catalog_no", "Catalog #", "text"),
@@ -236,7 +236,7 @@ class Orders(Page):
                 if (not pid or r["part_id"] == pid)
                 and (not want or r["status"] == want or (want == "open" and r["status"] in ("ordered", "partial"))
                      or (want == "cancelled" and r["status"] == "closed"))
-                and matches(r, self.find.text(), ("item_name", "order_no", "vendor_name", "catalog_no", "ordered_by_name"))]
+                and matches(r, self.find.text(), ("item_name", "order_no", "vendor_name", "catalog_no", "item_no", "ordered_by_name"))]
         for r in rows:
             r["_dim"] = r["status"] in ("cancelled", "closed")
         self.table.set_rows(rows)
@@ -282,9 +282,9 @@ class Received(Page):
         for k, t in (("", T("전체", "All")), ("stock", T("재고 있음", "In stock")), ("pending", T("QC 대기", "Waiting for QC")),
                      ("soon", T("만료 임박 / 만료", "Expiring / expired")), ("fail", T("QC 불합격", "QC failed")), ("empty", T("소진", "Used up"))):
             self.status.addItem(t, k)
-        self.find = search_box(T("아이템, 바코드, Lot #, 주문 번호 검색", "Search item, barcode, lot #, order no."))
+        self.find = search_box(T("아이템, Item #, 바코드, Lot #, 주문 번호", "Item, item #, barcode, lot #, order no."))
         self.table = Table([
-            ("barcode", T("바코드", "Barcode"), "text"), ("item_name", T("아이템", "Item"), "text"), ("catalog_no", "Catalog #", "text"),
+            ("barcode", T("바코드", "Barcode"), "text"), ("item_name", T("아이템", "Item"), "text"), ("item_no", "Item #", "text"), ("catalog_no", "Catalog #", "text"),
             ("lot_no", "Lot #", "text"), ("use_by", T("사용 기한", "Use by"), "expiry"),
             ("qty_current", T("현재 수량", "In stock"), "num"), ("qty_received", T("받은 수량", "Received"), "num"),
             ("qc_status", "QC", "status"), ("storage_name", T("보관", "Storage"), "text"), ("part_name", T("파트", "Part"), "text"),
@@ -319,7 +319,7 @@ class Received(Page):
         where = {"": "1", "stock": "qty_current>0", "pending": "qc_status='pending' AND qty_current>0", "fail": "qc_status='fail'",
                  "soon": f"qty_current>0 AND days_left<={int(days)}", "empty": "qty_current=0"}[self.status.currentData()]
         rows = [r for r in lots_with_state(self.store, where, (), days) if (not pid or r["part_id"] == pid)
-                and matches(r, self.find.text(), ("item_name", "barcode", "lot_no", "order_no", "catalog_no", "vendor_name"))]
+                and matches(r, self.find.text(), ("item_name", "barcode", "lot_no", "order_no", "catalog_no", "item_no", "vendor_name"))]
         self.table.set_rows(rows)
         self.count.setText(T(f"{len(rows)}개", f"{len(rows)} lots"))
 
@@ -357,9 +357,9 @@ class Stock(Page):
         self.level = QComboBox()
         for k, t in (("", T("전체", "All")), ("low", T("부족한 것만", "Low only")), ("have", T("재고 있음", "In stock"))):
             self.level.addItem(t, k)
-        self.find = search_box(T("아이템, 벤더, Catalog # 검색", "Search item, vendor, catalog #"))
+        self.find = search_box(T("아이템, Item #, 벤더, Catalog #", "Item, item #, vendor, catalog #"))
         self.table = Table([
-            ("level", T("상태", "Level"), "status"), ("name", T("아이템", "Item"), "text"), ("part_name", T("파트", "Part"), "text"),
+            ("level", T("상태", "Level"), "status"), ("name", T("아이템", "Item"), "text"), ("item_no", "Item #", "text"), ("part_name", T("파트", "Part"), "text"),
             ("stock", T("현재 수량", "In stock"), "num"), ("usable", T("사용 가능", "Usable"), "num"), ("min_stock", T("최소", "Minimum"), "num"),
             ("on_order", T("주문 중", "On order"), "num"), ("unit", T("단위", "Unit"), "text"), ("lots", T("로트 수", "Lots"), "num"),
             ("next_expiry", T("가장 빠른 기한", "Next use-by"), "text"), ("storage_name", T("보관", "Storage"), "text"),
@@ -407,7 +407,7 @@ class Stock(Page):
         want, pid = self.level.currentData(), self.parts.value()
         self.table.set_rows([r for r in self.store.rows("SELECT * FROM v_items WHERE active=1 OR stock>0 ORDER BY part_id, name")
                              if (not pid or r["part_id"] == pid) and (not want or (r["level"] == "low" if want == "low" else r["stock"] > 0))
-                             and matches(r, self.find.text(), ("name", "vendor_name", "catalog_no", "barcode"))])
+                             and matches(r, self.find.text(), ("name", "vendor_name", "catalog_no", "item_no", "barcode"))])
 
     def load_lots(self):
         r = self.table.current()
@@ -488,14 +488,14 @@ class Catalog(Page):
         super().__init__(win)
         name = lambda ko, en: ("name", T(ko, en), "text")  # noqa: E731
         items = MasterTab(self, "items", [
-            name("아이템", "Item"), ("vendor_name", T("벤더", "Vendor"), "text"), ("catalog_no", "Catalog #", "text"),
+            name("아이템", "Item"), ("item_no", "Item #", "text"), ("vendor_name", T("벤더", "Vendor"), "text"), ("catalog_no", "Catalog #", "text"),
             ("part_name", T("파트", "Part"), "text"), ("storage_name", T("보관", "Storage"), "text"), ("unit", T("단위", "Unit"), "text"),
             ("qc_required", T("QC 필요", "QC needed"), "yes"), ("min_stock", T("최소 재고", "Minimum"), "num"),
             ("open_days", T("개봉 후 (일)", "After opening (days)"), "num"), ("barcode", T("바코드", "Barcode"), "text"), ("notes", T("메모", "Notes"), "text")],
             "SELECT * FROM v_items ORDER BY part_id, name", (button(T("아이템 바코드 인쇄", "Print item barcodes"), self.print),))
         vendors = MasterTab(self, "vendors", [
             name("벤더", "Vendor"), ("contact", T("담당자", "Contact"), "text"), ("phone", T("전화", "Phone"), "text"),
-            ("email", T("이메일", "Email"), "text"), ("website", T("웹사이트", "Website"), "text"),
+            ("email", T("이메일", "Email"), "text"), ("website", T("웹사이트", "Website"), "text"), ("doc_url", T("QC 문서 주소", "QC document address"), "text"),
             ("account_no", T("고객 번호", "Account no."), "text"), ("n", T("아이템 수", "Items"), "num"), ("notes", T("메모", "Notes"), "text")],
             "SELECT v.*, (SELECT COUNT(*) FROM items WHERE vendor_id=v.id) n FROM vendors v ORDER BY name")
         parts = MasterTab(self, "parts", [name("파트", "Part"), ("n", T("아이템 수", "Items"), "num")],
