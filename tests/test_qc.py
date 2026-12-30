@@ -225,6 +225,10 @@ def test_make_a_form_fill_it_in_and_get_the_document(win, monkeypatch):  # noqa:
     d.tests.set_lines(lines)
     d.tests.act(d.tests.lines[1], -1)
     assert [t["name"] for t in d.tests.values()][:2] == ["Negative control bead", "Positive control bead"]
+    d.show()
+    d.resize(1028, 720)  # what a 1024-wide screen leaves
+    d.grab()
+    assert d.width() <= 1028 and d.tests.columnWidth(0) >= 165
     d.preview()
     assert "≤ 1,000 MFI" in d.view.toPlainText() and "My beads" in d.view.toPlainText()
     for n in range(d.items.count()):

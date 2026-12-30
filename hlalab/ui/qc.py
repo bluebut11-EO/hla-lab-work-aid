@@ -75,6 +75,7 @@ class Rows(QTableWidget):
                 self.setColumnWidth(n, w)
             else:
                 self.horizontalHeader().setSectionResizeMode(n, QHeaderView.Stretch)
+        self.setMinimumWidth(sum(widths) + 172)  # the name stays readable on a small screen
 
     def set_lines(self, lines):
         self.setRowCount(0)
@@ -144,7 +145,7 @@ class FormEditor(Form):
         self.active.setChecked(bool(rec["active"]) if rec else True)
 
         self.tests = Rows([T("검사 항목", "Check"), T("판정 방법", "Judged by"), T("패스 조건", "Pass criterion"), T("단위", "Unit"), ""],
-                          (0, 168, 158, 84, 112), self.test_line, self.later)
+                          (0, 168, 158, 76, 112), self.test_line, self.later)
         self.fields = Rows([T("적을 내용", "What to write down"), "", ""], (0, 100, 112), self.field_line, self.later)
         self.items = QListWidget()
         for r in store.rows("SELECT id, name, vendor_name, qc_required, qc_form_id FROM v_items WHERE active=1 OR (qc_form_id=? AND qc_form_id IS NOT NULL) "
@@ -233,6 +234,8 @@ class FormEditor(Form):
             w.setCursorPosition(0)
         for w in (name, a, b, unit):
             w.textChanged.connect(self.later)
+        name.setToolTip(name.text())
+        name.textChanged.connect(name.setToolTip)
         shape()
         return [name, rule, limits, unit], lambda: {
             "name": name.text(), "rule": rule.currentData(), "a": a.text() or None, "b": b.text() or None, "unit": unit.text()}
