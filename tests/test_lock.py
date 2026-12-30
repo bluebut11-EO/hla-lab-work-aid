@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -101,6 +102,40 @@ def test_unreadable_lock_counts_as_held(tmp_path):
     p.with_suffix(".lock").write_text("")
     with pytest.raises(LockHeld):
         EditLock(p).acquire()
+
+
+def test_takeover_waits_for_someone_who_is_only_reading_the_lock(tmp_path):
+    db = tmp_path / "a.db"
+    lock = db.with_suffix(".lock")
+    lock.write_bytes(json.dumps({"token": "dead", "user": "x"}).encode().ljust(1024))
+    make_stale(lock)
+    reader = open(lock, "rb")  # Windows refuses to delete the file until this is closed
+    timer = threading.Timer(0.5, reader.close)
+    timer.start()
+    mine = EditLock(db, "me")
+    mine.takeover()
+    mine.verify()
+    mine.release()
+    timer.join()
+    assert not list(tmp_path.glob("*.takeover"))
+
+
+def test_takeover_gives_up_when_the_old_lock_cannot_be_removed(tmp_path, monkeypatch):
+    db = tmp_path / "a.db"
+    lock = db.with_suffix(".lock")
+    lock.write_bytes(json.dumps({"token": "dead", "user": "x"}).encode().ljust(1024))
+    make_stale(lock)
+    monkeypatch.setattr("hlalab.lock.TAKEOVER_PATIENCE", 0.2)
+    real = Path.unlink
+
+    def refuse(self, missing_ok=False):
+        if self == lock:
+            raise PermissionError(13, "in use")
+        return real(self, missing_ok)
+    monkeypatch.setattr(Path, "unlink", refuse)
+    with pytest.raises(LockHeld) as e:
+        EditLock(db, "me").takeover()
+    assert e.value.info["user"] == "x" and not list(tmp_path.glob("*.takeover"))
 
 
 RACE = """

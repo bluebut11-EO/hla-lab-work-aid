@@ -15,6 +15,7 @@ from pathlib import Path
 
 HEARTBEAT = 15
 STALE_AFTER = 120
+TAKEOVER_PATIENCE = 3
 _SIZE = 1024
 
 
@@ -116,15 +117,27 @@ class EditLock:
                 guard.unlink(missing_ok=True)
             raise LockHeld(self.status() or {}) from None
         try:
-            old = self.status()
-            if old is not None:
-                if not old["stale"]:
+            # Windows refuses to delete a file while another PC is reading it, and a
+            # deleted one can linger for a moment. Neither means somebody is editing.
+            give_up = time.monotonic() + TAKEOVER_PATIENCE
+            while True:
+                old = self.status()
+                if old and old.get("token") and not old["stale"]:
                     raise LockHeld(old)
                 try:
-                    self.path.unlink()
+                    if old is None:
+                        return self.acquire()
+                    if old["stale"]:
+                        self.path.unlink()
+                        continue
+                except LockHeld as e:
+                    if e.info.get("token"):
+                        raise
                 except OSError:
-                    raise LockHeld(self.status() or {}) from None
-            self.acquire()
+                    pass
+                if time.monotonic() > give_up:
+                    raise LockHeld(self.status() or {})
+                time.sleep(0.05)
         finally:
             for _ in range(10):
                 try:
