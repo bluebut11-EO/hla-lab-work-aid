@@ -55,6 +55,6 @@ IT 부서의 일괄 설치: `Setup.exe /VERYSILENT /LOCALDIR="C:\Documents\HLA" 
 A Windows program for ordering, receiving, labelling and tracking reagents in an HLA lab. Several PCs share one database file in a shared folder; one person edits at a time and others are warned and can view. It prints Code 128 and QR labels for each received lot, tracks expiration, opened dates, QC and which lots went into which run, and draws ten reports. It files vendor certificates per lot, and a form generator turns your own checks and pass criteria into QC forms (PDF or Word) that are judged as you fill them in. Data moves in and out as Excel, XML or Microsoft Access. Switch to English in Settings. Do not enter patient information; this is not a validated clinical system.
 
 ## 개발
-Linux Mint에서 `./setup.sh`, 그다음 `.venv/bin/python main.py --demo`. 구조는 [docs/DESIGN.md](docs/DESIGN.md), 보안은 [docs/SECURITY.md](docs/SECURITY.md), 규칙은 [CLAUDE.md](CLAUDE.md)에 있습니다.
+Linux Mint에서 `sudo apt install libxcb-cursor0`(창을 여는 데 필요, 한 번만), `./setup.sh`, 그다음 `.venv/bin/python main.py --demo`. Access 파일은 Windows에서만 됩니다. 구조는 [docs/DESIGN.md](docs/DESIGN.md), 보안은 [docs/SECURITY.md](docs/SECURITY.md), 규칙은 [CLAUDE.md](CLAUDE.md)에 있습니다.
 
 MIT License. 함께 들어가는 소프트웨어는 [NOTICE.md](NOTICE.md) 참고.

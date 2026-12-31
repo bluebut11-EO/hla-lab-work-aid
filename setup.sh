@@ -10,4 +10,12 @@ fi
 .venv/bin/python -m pip install --quiet -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 echo
+# The tests run without a window, so they pass even when Qt cannot open one.
+plugin=$(find .venv -name libqxcb.so -print -quit)
+missing=$(ldd "$plugin" | awk '/not found/ {print $1}' | sort -u)
+if [ -n "$missing" ]; then
+    echo "The program cannot open a window yet. Missing: $missing"
+    echo "Run: sudo apt install libxcb-cursor0"
+    exit 1
+fi
 echo "Ready. Try the demo:  .venv/bin/python main.py --demo"
